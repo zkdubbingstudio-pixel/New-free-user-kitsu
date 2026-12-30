@@ -21,13 +21,12 @@
     .ep-card { background: #101620; border-left: 4px solid #eab308; border-radius: 10px; padding: 12px; margin-top: 10px; }
     .ep-link { color: #38bdf8; font-size: 12px; word-break: break-all; margin: 6px 0; }
     .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
-    .msg { margin-top: 10px; font-size: 13px; color: #93c5fd; }
+    .msg { margin-top: 10px; font-size: 13px; color: #93c5fd; word-break: break-word; }
     .hidden { display: none; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <!-- Owner Login Gate -->
     <div class="card" id="loginCard">
       <h2>Owner Login</h2>
       <label>Owner Telegram ID</label>
@@ -38,7 +37,6 @@
       <div class="msg" id="loginMsg"></div>
     </div>
 
-    <!-- Admin Panel -->
     <div class="hidden" id="panelCard">
       <div class="card">
         <h2 id="formHeading">Add Episode</h2>
@@ -74,10 +72,20 @@
   <script>
     let token = sessionStorage.getItem("kitsu_admin_token") || "";
 
+    async function readJsonSafe(res) {
+      const text = await res.text();
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { error: `HTTP ${res.status}: ${text.slice(0, 140) || "Empty response"}` };
+      }
+    }
+
     function serverRow(val = "") {
       const div = document.createElement("div");
       div.className = "row";
-      div.innerHTML = `<input class="srv-input" value="${val}" placeholder="https://..." /><button type="button" class="btn-red del-srv">✕</button>`;
+      div.innerHTML = `<input class="srv-input" placeholder="https://..." /><button type="button" class="btn-red del-srv">✕</button>`;
+      div.querySelector(".srv-input").value = val;
       div.querySelector(".del-srv").onclick = () => div.remove();
       return div;
     }
@@ -99,13 +107,17 @@
       const res = await fetch("/api/admin-episodes", {
         headers: { Authorization: `Bearer ${token}` }
       });
+      const data = await readJsonSafe(res);
       if (res.status === 401) {
         sessionStorage.removeItem("kitsu_admin_token");
         location.reload();
         return;
       }
-      const data = await res.json();
       const wrap = document.getElementById("listWrap");
+      if (!res.ok) {
+        wrap.textContent = data.error || "Failed to load episodes";
+        return;
+      }
       wrap.innerHTML = "";
       (data.episodes || []).forEach((ep) => {
         const card = document.createElement("div");
@@ -146,24 +158,30 @@
     }
 
     document.getElementById("loginBtn").onclick = async () => {
+      const msg = document.getElementById("loginMsg");
+      msg.textContent = "Checking...";
       const ownerId = document.getElementById("ownerId").value.trim();
       const password = document.getElementById("password").value;
-      const res = await fetch("/api/admin-episodes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "login", ownerId, password })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("loginMsg").textContent = data.error || "Login failed";
-        return;
+      try {
+        const res = await fetch("/api/admin-episodes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "login", ownerId, password })
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          msg.textContent = data.error || `Login failed (${res.status})`;
+          return;
+        }
+        token = data.token;
+        sessionStorage.setItem("kitsu_admin_token", token);
+        document.getElementById("loginCard").classList.add("hidden");
+        document.getElementById("panelCard").classList.remove("hidden");
+        resetForm();
+        loadEpisodes();
+      } catch (err) {
+        msg.textContent = `Network error: ${err.message}`;
       }
-      token = data.token;
-      sessionStorage.setItem("kitsu_admin_token", token);
-      document.getElementById("loginCard").classList.add("hidden");
-      document.getElementById("panelCard").classList.remove("hidden");
-      resetForm();
-      loadEpisodes();
     };
 
     document.getElementById("addServerBtn").onclick = () => {
@@ -188,7 +206,7 @@
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       const msg = document.getElementById("formMsg");
       if (!res.ok) {
         msg.textContent = data.error || "Save failed";
