@@ -3,50 +3,208 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kitsu Admin Panel</title>
+  <title>ZK Dubbing Studio — Admin Panel</title>
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #070b14; color: #eef2ff; padding: 20px; }
-    .box { max-width: 520px; margin: 24px auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; padding: 20px; }
-    input, button { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
-    input { background: #090e1a; color: #fff; border: 1px solid #334155; }
-    button { background: #2563eb; color: #fff; border: none; font-weight: 600; cursor: pointer; }
-    .out { margin-top: 14px; background: #090e1a; padding: 12px; border-radius: 8px; word-break: break-all; font-size: 13px; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0b0f17; color: #f3f4f6; padding: 16px; }
+    .wrap { max-width: 680px; margin: 0 auto; }
+    .card { background: #141a24; border: 1px solid #263042; border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+    h2, h3 { margin: 0 0 12px; }
+    label { display: block; font-size: 13px; color: #cbd5e1; margin-top: 10px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; margin-top: 6px; border-radius: 8px; border: 1px solid #334155; background: #0c1119; color: #fff; font-size: 14px; }
+    .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    button { border: none; border-radius: 8px; padding: 10px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }
+    .btn-blue { background: #2563eb; color: #fff; width: 100%; margin-top: 12px; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-yellow { background: #eab308; color: #111827; }
+    .btn-red { background: #dc2626; color: #fff; }
+    .btn-gray { background: #374151; color: #fff; width: 100%; margin-top: 8px; }
+    .ep-card { background: #101620; border-left: 4px solid #eab308; border-radius: 10px; padding: 12px; margin-top: 10px; }
+    .ep-link { color: #38bdf8; font-size: 12px; word-break: break-all; margin: 6px 0; }
+    .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+    .msg { margin-top: 10px; font-size: 13px; color: #93c5fd; }
+    .hidden { display: none; }
   </style>
 </head>
 <body>
-  <div class="box">
-    <h3>Kitsu Admin Panel (External)</h3>
-    <input id="secret" type="password" placeholder="Admin Secret Key (Vercel ADMIN_SECRET)" />
-    <input id="epNum" placeholder="Episode Number (e.g. Ep 1)" />
-    <input id="streamUrl" placeholder="Streaming Link (https://...)" />
-    <input id="maxViews" type="number" value="5" min="1" placeholder="Max views (default 5)" />
-    <button id="genBtn">Generate Start Link</button>
-    <div class="out" id="out" style="display:none;"></div>
+  <div class="wrap">
+    <!-- Owner Login Gate -->
+    <div class="card" id="loginCard">
+      <h2>Owner Login</h2>
+      <label>Owner Telegram ID</label>
+      <input id="ownerId" placeholder="6144546817 ya 8528056660" />
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Password daalein" />
+      <button class="btn-blue" id="loginBtn">Unlock Admin Panel</button>
+      <div class="msg" id="loginMsg"></div>
+    </div>
+
+    <!-- Admin Panel -->
+    <div class="hidden" id="panelCard">
+      <div class="card">
+        <h2 id="formHeading">Add Episode</h2>
+        <input type="hidden" id="editId" />
+        <label>Anime Name</label>
+        <input id="animeName" placeholder="e.g. Hello, I am a Witch..." />
+        <label>Episode Number</label>
+        <input id="episodeNumber" placeholder="e.g. 08" />
+        <label>Title (Optional)</label>
+        <input id="title" placeholder="Episode title" />
+
+        <div class="row" style="justify-content:space-between; margin-top:12px;">
+          <label style="margin:0;">Video Stream URL / File Path (Servers):</label>
+          <button type="button" class="btn-green" id="addServerBtn">+</button>
+        </div>
+        <div id="serversWrap"></div>
+
+        <label>Max Views per User</label>
+        <input id="maxViews" type="number" value="5" min="1" />
+
+        <button class="btn-blue" id="saveBtn">Save & Generate Start Link</button>
+        <button class="btn-gray hidden" id="cancelEditBtn">Cancel Edit</button>
+        <div class="msg" id="formMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3>Published Episodes List</h3>
+        <div id="listWrap">Loading...</div>
+      </div>
+    </div>
   </div>
 
   <script>
-    document.getElementById("genBtn").addEventListener("click", async () => {
-      const adminSecret = document.getElementById("secret").value.trim();
-      const episodeNumber = document.getElementById("epNum").value.trim();
-      const streamUrl = document.getElementById("streamUrl").value.trim();
-      const maxViews = Number(document.getElementById("maxViews").value || 5);
-      const out = document.getElementById("out");
-      out.style.display = "block";
-      out.textContent = "Generating...";
+    let token = sessionStorage.getItem("kitsu_admin_token") || "";
 
-      const res = await fetch("/api/admin-create-link", {
+    function serverRow(val = "") {
+      const div = document.createElement("div");
+      div.className = "row";
+      div.innerHTML = `<input class="srv-input" value="${val}" placeholder="https://..." /><button type="button" class="btn-red del-srv">✕</button>`;
+      div.querySelector(".del-srv").onclick = () => div.remove();
+      return div;
+    }
+
+    function resetForm() {
+      document.getElementById("editId").value = "";
+      document.getElementById("formHeading").textContent = "Add Episode";
+      document.getElementById("animeName").value = "";
+      document.getElementById("episodeNumber").value = "";
+      document.getElementById("title").value = "";
+      document.getElementById("maxViews").value = "5";
+      const wrap = document.getElementById("serversWrap");
+      wrap.innerHTML = "";
+      wrap.appendChild(serverRow(""));
+      document.getElementById("cancelEditBtn").classList.add("hidden");
+    }
+
+    async function loadEpisodes() {
+      const res = await fetch("/api/admin-episodes", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.status === 401) {
+        sessionStorage.removeItem("kitsu_admin_token");
+        location.reload();
+        return;
+      }
+      const data = await res.json();
+      const wrap = document.getElementById("listWrap");
+      wrap.innerHTML = "";
+      (data.episodes || []).forEach((ep) => {
+        const card = document.createElement("div");
+        card.className = "ep-card";
+        card.innerHTML = `
+          <div><strong>${ep.anime_name} - Ep ${ep.episode_number}</strong> • ${(ep.servers || []).length} Servers</div>
+          <div style="font-size:12px;color:#94a3b8;">${ep.title || ""}</div>
+          <div class="ep-link">Bot Link: ${ep.startLink}</div>
+          <div class="actions">
+            <button class="btn-green copy-btn">Copy Link</button>
+            <button class="btn-yellow edit-btn">Edit</button>
+            <button class="btn-red del-btn">Delete</button>
+          </div>
+        `;
+        card.querySelector(".copy-btn").onclick = () => navigator.clipboard.writeText(ep.startLink);
+        card.querySelector(".edit-btn").onclick = () => {
+          document.getElementById("editId").value = ep.id;
+          document.getElementById("formHeading").textContent = "Edit Episode";
+          document.getElementById("animeName").value = ep.anime_name;
+          document.getElementById("episodeNumber").value = ep.episode_number;
+          document.getElementById("title").value = ep.title || "";
+          document.getElementById("maxViews").value = ep.max_views || 5;
+          const sWrap = document.getElementById("serversWrap");
+          sWrap.innerHTML = "";
+          (ep.servers || [""]).forEach((s) => sWrap.appendChild(serverRow(s)));
+          document.getElementById("cancelEditBtn").classList.remove("hidden");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        };
+        card.querySelector(".del-btn").onclick = async () => {
+          await fetch(`/api/admin-episodes?id=${encodeURIComponent(ep.id)}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          loadEpisodes();
+        };
+        wrap.appendChild(card);
+      });
+    }
+
+    document.getElementById("loginBtn").onclick = async () => {
+      const ownerId = document.getElementById("ownerId").value.trim();
+      const password = document.getElementById("password").value;
+      const res = await fetch("/api/admin-episodes", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-secret": adminSecret
-        },
-        body: JSON.stringify({ episodeNumber, streamUrl, maxViews })
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", ownerId, password })
       });
       const data = await res.json();
-      out.textContent = res.ok
-        ? `Start Link: ${data.startLink}\nCode: ${data.code}`
-        : `Error: ${data.error || "Unauthorized"}`;
-    });
+      if (!res.ok) {
+        document.getElementById("loginMsg").textContent = data.error || "Login failed";
+        return;
+      }
+      token = data.token;
+      sessionStorage.setItem("kitsu_admin_token", token);
+      document.getElementById("loginCard").classList.add("hidden");
+      document.getElementById("panelCard").classList.remove("hidden");
+      resetForm();
+      loadEpisodes();
+    };
+
+    document.getElementById("addServerBtn").onclick = () => {
+      document.getElementById("serversWrap").appendChild(serverRow(""));
+    };
+
+    document.getElementById("cancelEditBtn").onclick = resetForm;
+
+    document.getElementById("saveBtn").onclick = async () => {
+      const id = document.getElementById("editId").value;
+      const servers = [...document.querySelectorAll(".srv-input")].map((i) => i.value.trim()).filter(Boolean);
+      const payload = {
+        id,
+        animeName: document.getElementById("animeName").value.trim(),
+        episodeNumber: document.getElementById("episodeNumber").value.trim(),
+        title: document.getElementById("title").value.trim(),
+        maxViews: Number(document.getElementById("maxViews").value || 5),
+        servers
+      };
+      const res = await fetch("/api/admin-episodes", {
+        method: id ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      const msg = document.getElementById("formMsg");
+      if (!res.ok) {
+        msg.textContent = data.error || "Save failed";
+        return;
+      }
+      msg.textContent = `Saved! Start Link: ${data.episode.startLink}`;
+      resetForm();
+      loadEpisodes();
+    };
+
+    if (token) {
+      document.getElementById("loginCard").classList.add("hidden");
+      document.getElementById("panelCard").classList.remove("hidden");
+      resetForm();
+      loadEpisodes();
+    }
   </script>
 </body>
 </html>
