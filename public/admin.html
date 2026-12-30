@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kitsu Admin Panel</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #070b14; color: #eef2ff; padding: 20px; }
+    .box { max-width: 520px; margin: 24px auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; padding: 20px; }
+    input, button { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
+    input { background: #090e1a; color: #fff; border: 1px solid #334155; }
+    button { background: #2563eb; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    .out { margin-top: 14px; background: #090e1a; padding: 12px; border-radius: 8px; word-break: break-all; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h3>Kitsu Admin Panel (External)</h3>
+    <input id="secret" type="password" placeholder="Admin Secret Key (Vercel ADMIN_SECRET)" />
+    <input id="epNum" placeholder="Episode Number (e.g. Ep 1)" />
+    <input id="streamUrl" placeholder="Streaming Link (https://...)" />
+    <input id="maxViews" type="number" value="5" min="1" placeholder="Max views (default 5)" />
+    <button id="genBtn">Generate Start Link</button>
+    <div class="out" id="out" style="display:none;"></div>
+  </div>
+
+  <script>
+    document.getElementById("genBtn").addEventListener("click", async () => {
+      const adminSecret = document.getElementById("secret").value.trim();
+      const episodeNumber = document.getElementById("epNum").value.trim();
+      const streamUrl = document.getElementById("streamUrl").value.trim();
+      const maxViews = Number(document.getElementById("maxViews").value || 5);
+      const out = document.getElementById("out");
+      out.style.display = "block";
+      out.textContent = "Generating...";
+
+      const res = await fetch("/api/admin-create-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-secret": adminSecret
+        },
+        body: JSON.stringify({ episodeNumber, streamUrl, maxViews })
+      });
+      const data = await res.json();
+      out.textContent = res.ok
+        ? `Start Link: ${data.startLink}\nCode: ${data.code}`
+        : `Error: ${data.error || "Unauthorized"}`;
+    });
+  </script>
+</body>
+</html>
