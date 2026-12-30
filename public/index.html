@@ -1,73 +1,197 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kitsu Watch</title>
+  <title>Kitsu Mini App</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; background: #090d16; color: #eef2ff; padding: 16px; }
-    .card { max-width: 680px; margin: 0 auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; padding: 16px; }
-    .wrap { position: relative; background: #000; border-radius: 10px; overflow: hidden; margin-top: 12px; }
-    video { width: 100%; display: block; }
-    .wm { position: absolute; top: 15%; left: 10%; color: rgba(255,255,255,0.35); font-size: 13px; pointer-events: none; user-select: none; }
-    .hidden { display: none; }
+    :root {
+      --bg: #0b0d14;
+      --card: #131726;
+      --accent: #38bdf8;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .box {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1 { font-size: 18px; margin: 0 0 6px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+    .player-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    iframe { width: 100%; height: 100%; border: 0; }
+    .watermark {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.55);
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      pointer-events: none;
+      user-select: none;
+    }
+    .servers {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    button.srv {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.12);
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button.srv.active {
+      background: var(--accent);
+      color: #061018;
+      font-weight: 600;
+    }
+    .error { color: #f87171; font-size: 14px; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h3 id="title">Kitsu Mini App</h3>
-    <div id="status">Checking Telegram session...</div>
-    <div class="wrap hidden" id="playerBox">
-      <video id="vid" controls controlsList="nodownload noplaybackrate" disablePictureInPicture playsinline></video>
-      <div class="wm" id="wm"></div>
+  <div class="box">
+    <h1 id="title">Kitsu Mini App</h1>
+    <div id="meta" class="meta">Loading episode...</div>
+    <div id="status"></div>
+    <div id="player-area" style="display:none;">
+      <div class="player-wrap">
+        <iframe id="player" allowfullscreen allow="autoplay; encrypted-media"></iframe>
+        <div id="watermark" class="watermark">ZK Dubbing Studio</div>
+      </div>
+      <div id="servers" class="servers"></div>
     </div>
   </div>
 
   <script>
-    const tg = window.Telegram?.WebApp;
+    (async function () {
+      const tg = window.Telegram?.WebApp;
+      tg?.ready?.();
+      tg?.expand?.();
 
-    async function boot() {
-      if (!tg || !tg.initData) {
-        document.getElementById("status").textContent = "Yeh video sirf Telegram Mini App ke andar chalega.";
-        return;
-      }
-      tg.ready();
-      tg.expand();
+      const params = new URLSearchParams(window.location.search);
+      const hashStr = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
+      const hashParams = new URLSearchParams(hashStr);
 
-      const code = new URLSearchParams(location.search).get("code");
+      const rawCandidate =
+        params.get("code") ||
+        params.get("start") ||
+        tg?.initDataUnsafe?.start_param ||
+        params.get("tgWebAppStartParam") ||
+        hashParams.get("tgWebAppStartParam") ||
+        "";
+
+      const code =
+        rawCandidate.match(/[?&]start=([a-zA-Z0-9_-]+)/)?.[1] ||
+        rawCandidate.trim();
+
+      const titleEl = document.getElementById("title");
+      const metaEl = document.getElementById("meta");
+      const statusEl = document.getElementById("status");
+      const playerArea = document.getElementById("player-area");
+      const playerEl = document.getElementById("player");
+      const serversEl = document.getElementById("servers");
+      const wmEl = document.getElementById("watermark");
+
+      const tgUser = tg?.initDataUnsafe?.user;
+      wmEl.textContent = tgUser?.username
+        ? `@${tgUser.username}`
+        : tgUser?.id
+        ? `ID:${tgUser.id}`
+        : "ZK Dubbing Studio";
+
       if (!code) {
-        document.getElementById("status").textContent = "Episode code missing hai.";
+        metaEl.textContent = "";
+        statusEl.innerHTML = `<div class="error">Episode code missing hai.</div>`;
         return;
       }
 
-      const res = await fetch("/api/request-playback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ initData: tg.initData, code })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        document.getElementById("status").textContent = data.error || "Access denied";
-        return;
+      try {
+        const res = await fetch(`/api/episode?code=${encodeURIComponent(code)}`);
+        const data = await res.json();
+
+        if (!res.ok || !data.ok || !data.episode) {
+          metaEl.textContent = "";
+          statusEl.innerHTML = `<div class="error">${data.error || "Episode nahi mila."}</div>`;
+          return;
+        }
+
+        const ep = data.episode;
+        titleEl.textContent = `${ep.anime_name} — Ep ${ep.episode_number}`;
+        metaEl.textContent = ep.title || `Code: ${ep.code}`;
+
+        const list = Array.isArray(ep.servers) ? ep.servers : [];
+        const normalized = list
+          .map((item, idx) =>
+            typeof item === "string"
+              ? { name: `Server ${idx + 1}`, url: item }
+              : { name: item?.name || `Server ${idx + 1}`, url: item?.url || "" }
+          )
+          .filter((s) => s.url);
+
+        if (!normalized.length) {
+          statusEl.innerHTML = `<div class="error">Is episode ka stream URL set nahi hai.</div>`;
+          return;
+        }
+
+        const viewKey = `kitsu_views_${ep.code}`;
+        const currentViews = Number(localStorage.getItem(viewKey) || "0");
+        const maxViews = Number(ep.max_views || 0);
+
+        if (maxViews > 0 && currentViews >= maxViews) {
+          statusEl.innerHTML = `<div class="error">View limit (${maxViews}) poori ho chuki hai.</div>`;
+          return;
+        }
+        localStorage.setItem(viewKey, String(currentViews + 1));
+
+        playerArea.style.display = "block";
+        const setServer = (idx) => {
+          playerEl.src = normalized[idx].url;
+          [...serversEl.children].forEach((btn, i) => {
+            btn.classList.toggle("active", i === idx);
+          });
+        };
+
+        normalized.forEach((srv, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "srv";
+          btn.textContent = srv.name;
+          btn.onclick = () => setServer(idx);
+          serversEl.appendChild(btn);
+        });
+
+        setServer(0);
+      } catch (e) {
+        metaEl.textContent = "";
+        statusEl.innerHTML = `<div class="error">Episode load nahi ho paaya.</div>`;
       }
-
-      document.getElementById("title").textContent = `Episode ${data.episodeNumber}`;
-      document.getElementById("status").textContent = `Remaining views: ${data.remainingViews}`;
-      document.getElementById("wm").textContent = data.watermarkText;
-      const vid = document.getElementById("vid");
-      vid.src = data.streamUrl;
-      document.getElementById("playerBox").classList.remove("hidden");
-
-      setInterval(() => {
-        const wm = document.getElementById("wm");
-        wm.style.top = `${10 + Math.floor(Math.random() * 65)}%`;
-        wm.style.left = `${8 + Math.floor(Math.random() * 55)}%`;
-      }, 4000);
-    }
-
-    document.addEventListener("contextmenu", (e) => e.preventDefault());
-    boot();
+    })();
   </script>
 </body>
 </html>
