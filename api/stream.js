@@ -20,27 +20,19 @@ export default async function handler(req, res) {
     return res.status(403).send("Session expired");
   }
 
-  const { data: video } = await supabase
-    .from("videos")
-    .select("storage_path")
-    .eq("id", session.video_id)
-    .single();
+  const { data: ep } = await supabase
+    .from("episode_links")
+    .select("stream_url")
+    .eq("code", session.code)
+    .maybeSingle();
 
-  if (!video) return res.status(404).send("Video not found");
+  if (!ep?.stream_url) return res.status(404).send("Stream not found");
 
-  // 60-second signed URL from private bucket
-  const { data: signed, error } = await supabase.storage
-    .from("videos")
-    .createSignedUrl(video.storage_path, 60);
-
-  if (error || !signed?.signedUrl) return res.status(500).send("Stream error");
-
-  // Mark consumed after first issue if you want strict one-time link per play
   await supabase
     .from("playback_sessions")
     .update({ consumed: true })
     .eq("token", token);
 
   res.setHeader("Cache-Control", "no-store");
-  return res.redirect(302, signed.signedUrl);
+  return res.redirect(302, ep.stream_url);
 }
