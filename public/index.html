@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kitsu Mini App</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #090d16; color: #eef2ff; padding: 16px; }
+    .card { max-width: 680px; margin: 0 auto; background: #111827; border: 1px solid #1f2937; border-radius: 14px; padding: 16px; }
+    .wrap { position: relative; background: #000; border-radius: 10px; overflow: hidden; margin-top: 12px; }
+    video { width: 100%; display: block; }
+    .wm { position: absolute; top: 15%; left: 10%; color: rgba(255,255,255,0.35); font-size: 13px; pointer-events: none; user-select: none; }
+    input, button { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #374151; margin-top: 8px; font-size: 14px; }
+    input { background: #0b1020; color: #fff; }
+    button { background: #2563eb; color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    .out { margin-top: 10px; word-break: break-all; background: #0b1020; padding: 10px; border-radius: 8px; font-size: 13px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h3 id="title">Kitsu Mini App</h3>
+    <div id="status">Checking Telegram session...</div>
+
+    <div class="wrap hidden" id="playerBox">
+      <video id="vid" controls controlsList="nodownload noplaybackrate" disablePictureInPicture playsinline></video>
+      <div class="wm" id="wm"></div>
+    </div>
+
+    <div id="adminBox" class="hidden" style="margin-top:20px; border-top:1px solid #1f2937; padding-top:14px;">
+      <h4>Owner Admin Panel</h4>
+      <input id="epNum" placeholder="Episode Number (e.g. Ep 1)" />
+      <input id="streamUrl" placeholder="Streaming Link (https://...)" />
+      <input id="maxViews" type="number" value="5" min="1" placeholder="Max views (default 5)" />
+      <button id="createBtn">Generate Start Link</button>
+      <div class="out hidden" id="adminOut"></div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    const OWNER_IDS = new Set([6144546817, 8528056660]);
+
+    async function boot() {
+      if (!tg || !tg.initData) {
+        document.getElementById("status").textContent = "Yeh app sirf Telegram Mini App ke andar chalega.";
+        return;
+      }
+      tg.ready();
+      tg.expand();
+
+      const uid = tg.initDataUnsafe?.user?.id;
+      if (OWNER_IDS.has(uid)) {
+        document.getElementById("adminBox").classList.remove("hidden");
+      }
+
+      const code = new URLSearchParams(location.search).get("code");
+      if (!code) {
+        document.getElementById("status").textContent = OWNER_IDS.has(uid)
+          ? "Admin panel se episode link generate karein."
+          : "Episode code missing hai.";
+        return;
+      }
+
+      const res = await fetch("/api/request-playback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg.initData, code }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById("status").textContent = data.error || "Access denied";
+        return;
+      }
+
+      document.getElementById("title").textContent = `Episode ${data.episodeNumber}`;
+      document.getElementById("status").textContent = `Remaining views: ${data.remainingViews}`;
+      document.getElementById("wm").textContent = data.watermarkText;
+      const vid = document.getElementById("vid");
+      vid.src = data.streamUrl;
+      document.getElementById("playerBox").classList.remove("hidden");
+
+      setInterval(() => {
+        const wm = document.getElementById("wm");
+        wm.style.top = `${10 + Math.floor(Math.random() * 65)}%`;
+        wm.style.left = `${8 + Math.floor(Math.random() * 55)}%`;
+      }, 4000);
+    }
+
+    document.getElementById("createBtn")?.addEventListener("click", async () => {
+      const episodeNumber = document.getElementById("epNum").value.trim();
+      const streamUrl = document.getElementById("streamUrl").value.trim();
+      const maxViews = Number(document.getElementById("maxViews").value || 5);
+      const out = document.getElementById("adminOut");
+      out.classList.remove("hidden");
+      out.textContent = "Generating...";
+
+      const res = await fetch("/api/admin-create-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: tg.initData, episodeNumber, streamUrl, maxViews }),
+      });
+      const data = await res.json();
+      out.textContent = res.ok ? `Start Link: ${data.startLink}` : `Error: ${data.error}`;
+    });
+
+    document.addEventListener("contextmenu", (e) => e.preventDefault());
+    boot();
+  </script>
+</body>
+</html>
